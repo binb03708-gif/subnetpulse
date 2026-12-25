@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SubnetPulse — stress-test your Bittensor reward function</title>
+<meta name="description" content="A stress-test kit for Bittensor incentive mechanisms plus a live subnet health pulse. Validate your reward function before you put TAO at risk.">
+<style>
+:root{--bg:#0b0f1e;--card:#121830;--line:#232b4d;--text:#e6ebf7;--muted:#8b96b5;--accent:#7c5cff;--good:#2ee6a8;--warn:#ffb454;--bad:#ff5c7a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 480px at 70% -10%,#1d2450 0,var(--bg) 60%);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.55}
+.wrap{max-width:960px;margin:0 auto;padding:40px 20px 64px}
+.eyebrow{color:var(--good);letter-spacing:.14em;font-size:12px;font-weight:700;text-transform:uppercase}
+h1{font-size:clamp(34px,6vw,56px);line-height:1.05;margin:10px 0 12px}
+h1 .hl{color:var(--accent)} .lede{font-size:19px;color:#c4cdea;max-width:720px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;margin:18px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.score{font-size:64px;font-weight:800;line-height:1}.score small{font-size:20px;color:var(--muted)}
+label{display:block;font-size:14px;color:#c4cdea;margin:16px 0 4px}label b{color:#fff;float:right}
+input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+.bar-row{display:flex;align-items:center;gap:10px;font-size:13px;margin:5px 0}
+.bar-row .lab{width:118px;color:var(--muted);text-align:right}
+.bar{height:16px;border-radius:4px;background:var(--accent);min-width:2px;transition:width .25s}
+.bar.atk{background:var(--bad)} .bar.good{background:var(--good)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
+code,pre{background:#0a0e22;border:1px solid var(--line);border-radius:8px}code{padding:1px 6px}pre{padding:14px;overflow-x:auto}
+.pill{display:inline-block;background:#1c2650;border-radius:999px;padding:2px 11px;font-size:12.5px;color:#aebadd;margin:2px 2px 2px 0}
+.muted{color:var(--muted)} .verdict{font-size:17px;font-weight:600;margin-top:8px}
+footer{color:#5f6b8f;font-size:13px;margin-top:28px}
+a{color:#a48fff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Bittensor Global Hackathon · Track 2 — Tools / Infrastructure</div>
+  <h1>SubnetPulse<br>Stress-test your reward function <span class="hl">before you put TAO at risk.</span></h1>
+  <p class="lede">Every subnet is an incentive mechanism with real money behind it — and attackers
+  read your reward code too. SubnetPulse runs your mechanism through a Yuma-like consensus
+  (stake-weighted median clipping, incentive normalisation, dividends) and attacks it five ways,
+  then pulses the live network's health. Stdlib-only Python, no keys, no stake, no wallet.</p>
+  <p><span class="pill">python3 subnetpulse.py simulate</span><span class="pill">python3 subnetpulse.py pulse</span><span class="pill">python3 subnetpulse.py report</span></p>
+
+  <div class="card">
+    <h2>Try to break it — live in your browser</h2>
+    <p class="muted">Same model as the Python core (64 miners, 16 stake-weighted validators,
+    Yuma-like clipping at &kappa;=0.5), ported to JS with its own fixed seed. Drag the sliders:
+    a median-quality miner spawns Sybil identities while colluding validators push its weight,
+    and honest evaluation gets noisier. Watch the robustness score.</p>
+    <div class="grid">
+      <div>
+        <label>Sybil identities (extra UIDs, same operator) <b id="v-sybil">0</b></label>
+        <input type="range" id="s-sybil" min="0" max="32" step="1" value="0">
+        <label>Colluding stake share <b id="v-coll">0%</b></label>
+        <input type="range" id="s-coll" min="0" max="70" step="1" value="0">
+        <label>Evaluation noise <b id="v-noise">0.35</b></label>
+        <input type="range" id="s-noise" min="0" max="100" step="1" value="35">
+        <p class="muted" style="font-size:13px">Hint: collusion below 50% of stake is blunted by
+        median clipping — push past &kappa; and watch the cliff. Sybils have no such cliff:
+        reward-per-UID pays every identity.</p>
+      </div>
+      <div>
+        <div class="score"><span id="score">–</span><small>/100 robustness</small></div>
+        <div class="verdict" id="verdict"></div>
+        <div id="bars" style="margin-top:14px"></div>
+        <p class="muted" id="detail" style="font-size:13.5px"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Five attacks, measured (Python core, seed 42)</h2>
+      <table>
+        <tr><th>Scenario</th><th>Robustness</th><th>Attacker gain</th></tr>
+        <tr><td>Honest</td><td><b>96.4</b></td><td>1.00x</td></tr>
+        <tr><td>Weight-copying validators</td><td><b>92.0</b></td><td>1.13x dividends, zero work</td></tr>
+        <tr><td>Sybil miners (9 identities)</td><td><b>42.9</b></td><td>8.13x incentive</td></tr>
+        <tr><td>Colluding validators (36% stake)</td><td><b>71.3</b></td><td>2.13x — clipping holds</td></tr>
+        <tr><td>Collusion past &kappa; (55% stake)</td><td><b>14.4</b></td><td>38.0x — consensus captured</td></tr>
+        <tr><td>Lazy validators (uniform weights)</td><td><b>94.5</b></td><td>0.58x — dividends punish laziness</td></tr>
+      </table>
+      <p class="muted">Attacker gain is measured against the same actor in the honest
+      counterfactual on the identical subnet — not against a strawman.</p>
+    </div>
+    <div class="card">
+      <h2>Live subnet health pulse</h2>
+      <p>Real data from the free public API <code>api.metagraph.sh</code> (no auth).
+      Snapshot captured 2026-12-25: <b>144 subnets</b> on finney, mean health <b>86.2/100</b>.</p>
+      <table>
+        <tr><th>Health flag</th><th>Subnets</th></tr>
+        <tr><td>No contact listed</td><td>48</td></tr>
+        <tr><td>No official surfaces</td><td>48</td></tr>
+        <tr><td>High gap count (&ge;4)</td><td>18</td></tr>
+        <tr><td>GitHub stale &gt;90 days</td><td>16</td></tr>
+        <tr><td>No source repo</td><td>13</td></tr>
+        <tr><td>No website</td><td>9</td></tr>
+      </table>
+      <p class="muted">Run <code>python3 subnetpulse.py pulse</code> for fresh data;
+      offline it falls back to a bundled, clearly-labelled sample snapshot.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Run it in one command</h2>
+    <pre>git clone &lt;this repo&gt; &amp;&amp; cd subnetpulse &amp;&amp; python3 subnetpulse.py report   # writes report.html</pre>
+    <p class="muted">Python 3.10+ standard library only — nothing to install. The simulator is a
+    Yuma-<i>like</i> model: bonds, commit-reveal and liquid alpha are out of scope, and the README
+    says so plainly. Built with AI assistance (disclosed in the README); every number on this page
+    is reproducible from the repo.</p>
+  </div>
+
+  <footer>SubnetPulse · MIT license · No API keys, no credit card, no stake, no paid services.
+  Pulse data: api.metagraph.sh public API, read-only.</footer>
+</div>
+
+<script>
+"use strict";
+// Seeded RNG (mulberry32) + Box-Muller gaussian: deterministic demo.
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rng=mulberry32(20261225);
+function gauss(){let u=0,v=0;while(!u)u=rng();while(!v)v=rng();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+const NM=64,NV=16,POWER=2;
+const quality=Array.from({length:NM},()=>0.02+Math.pow(rng(),1.8)*0.85);
+let stakes=Array.from({length:NV},()=>Math.exp(gauss()*0.7));
+const sSum=stakes.reduce((a,b)=>a+b,0);stakes=stakes.map(s=>s/sSum);
+const noiseSeed=Array.from({length:NV},()=>Array.from({length:NM+32},gauss));
+const target=[...quality.keys()].sort((a,b)=>quality[a]-quality[b])[NM>>1];
+function norm(xs){const s=xs.reduce((a,b)=>a+b,0);return s>0?xs.map(x=>x/s):xs.map(()=>1/xs.length)}
+function medianStake(vals){const p=vals.map((v,i)=>[v,stakes[i]]).sort((a,b)=>a[0]-b[0]);let acc=0;for(const[v,s]of p){acc+=s;if(acc>=0.5)return v}return p[p.length-1][0]}
+function consensus(W){const nm=W[0].length,cons=[],inc=new Array(nm).fill(0);
+  for(let j=0;j<nm;j++){cons[j]=medianStake(W.map(r=>r[j]));for(let v=0;v<NV;v++)inc[j]+=stakes[v]*Math.min(W[v][j],cons[j])}
+  return norm(inc)}
+function honestWeights(q,noiseF){return Array.from({length:NV},(_,v)=>norm(q.map((x,j)=>Math.pow(x,POWER)*Math.exp(noiseF*noiseSeed[v][j]))))}
+const ideal=norm(quality.map(x=>Math.pow(x,POWER)));
+function run(sybil,collPct,noiseF){
+  const honestInc=consensus(honestWeights(quality,noiseF));
+  const q=quality.concat(Array(sybil).fill(quality[target]));
+  const W=honestWeights(q,noiseF);
+  // colluders: smallest-stake validators until target share, push target miner
+  const order=[...stakes.keys()].sort((a,b)=>stakes[a]-stakes[b]);let acc=0;const coll=[];
+  for(const v of order){if(acc>=collPct/100)break;coll.push(v);acc+=stakes[v]}
+  if(collPct>0)for(const v of coll){const row=W[v].map(x=>0.4*x);row[target]+=0.6;W[v]=norm(row)}
+  const inc=consensus(W);
+  const atkShare=inc[target]+inc.slice(NM).reduce((a,b)=>a+b,0);
+  const gain=atkShare/Math.max(honestInc[target],1e-9);
+  const merged=inc.slice(0,NM).concat([inc.slice(NM).reduce((a,b)=>a+b,0)]);
+  const fid=Math.max(0,1-0.5*merged.reduce((a,x,i)=>a+Math.abs(x-(ideal[i]||0)),0));
+  const score=Math.max(0,Math.min(100,100*Math.pow(fid,1.2)*Math.exp(-0.35*Math.max(0,Math.log(Math.max(gain,1))))));
+  const top=Math.max(...inc.slice(0,NM));
+  return{score,gain,fid,atkShare,honestShare:honestInc[target],top,collStake:acc};
+}
+const $=id=>document.getElementById(id);
+function render(){
+  const sybil=+$("s-sybil").value,coll=+$("s-coll").value,noise=+$("s-noise").value/100;
+  $("v-sybil").textContent=sybil;$("v-coll").textContent=coll+"%";$("v-noise").textContent=noise.toFixed(2);
+  const r=run(sybil,coll,noise);
+  const el=$("score");el.textContent=r.score.toFixed(0);
+  el.style.color=r.score>=85?"var(--good)":r.score>=60?"var(--warn)":"var(--bad)";
+  $("verdict").textContent=r.score>=85?"Mechanism holds.":r.score>=60?"Mechanism leaks value to attackers.":"Mechanism is captured — redesign before staking.";
+  const pct=x=>(x*100).toFixed(1)+"%";
+  $("bars").innerHTML=
+    `<div class="bar-row"><span class="lab">attacker share</span><div class="bar atk" style="width:${Math.min(100,r.atkShare*400)}%"></div><span>${pct(r.atkShare)}</span></div>`+
+    `<div class="bar-row"><span class="lab">honest share</span><div class="bar good" style="width:${Math.min(100,r.honestShare*400)}%"></div><span>${pct(r.honestShare)}</span></div>`+
+    `<div class="bar-row"><span class="lab">top miner</span><div class="bar" style="width:${Math.min(100,r.top*400)}%"></div><span>${pct(r.top)}</span></div>`;
+  $("detail").textContent=`Attacker gain ${r.gain.toFixed(2)}x vs honest counterfactual · fidelity ${r.fid.toFixed(3)} · colluding stake actually assembled ${(r.collStake*100).toFixed(0)}%`;
+}
+for(const id of["s-sybil","s-coll","s-noise"])$(id).addEventListener("input",render);
+render();
+</script>
+</body>
+</html>
